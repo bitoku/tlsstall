@@ -186,7 +186,13 @@ func (reg *registry) handleBlob(w http.ResponseWriter, r *http.Request, dgst str
 		return
 	}
 
-	// Layer blob: stall at 76%
+	// Layer blob: serve fully if stall-pct >= 1.0, otherwise stall
+	if reg.stallPct >= 1.0 {
+		w.Write(b.content)
+		log.Printf("Layer served successfully (%d bytes)", len(b.content))
+		return
+	}
+
 	reg.serveStallingBlob(w, r)
 }
 
@@ -239,13 +245,21 @@ func main() {
 	reg := newRegistry()
 	reg.stallPct = *stallPct
 
-	log.Println("=== Stalling OCI Registry (skopeo#2878 reproducer) ===")
+	if *stallPct >= 1.0 {
+		log.Println("=== OCI Registry (success mode) ===")
+	} else {
+		log.Println("=== Stalling OCI Registry (skopeo#2878 reproducer) ===")
+	}
 	log.Printf("Image:    test/stall:latest")
 	log.Printf("Manifest: %s (%d bytes)", reg.manifest.digest, len(reg.manifest.content))
 	log.Printf("Config:   %s (%d bytes)", reg.config.digest, len(reg.config.content))
 	log.Printf("Layer:    %s (%d bytes)", reg.layer.digest, len(reg.layer.content))
-	stallBytes := int(float64(len(reg.layer.content)) * *stallPct)
-	log.Printf("Stall at: %.0f%% (%d / %d bytes)", *stallPct*100, stallBytes, len(reg.layer.content))
+	if *stallPct >= 1.0 {
+		log.Printf("Mode:     success (layer served in full)")
+	} else {
+		stallBytes := int(float64(len(reg.layer.content)) * *stallPct)
+		log.Printf("Stall at: %.0f%% (%d / %d bytes)", *stallPct*100, stallBytes, len(reg.layer.content))
+	}
 	log.Println()
 	log.Printf("Test with:")
 	log.Printf("  skopeo copy --src-tls-verify=false docker://localhost:%s/test/stall:latest dir:/tmp/stall-output", *port)
